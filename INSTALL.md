@@ -122,8 +122,8 @@ Use `--link` on a checkout you intend to edit, and the problem cannot recur:
 Installing is not the same as being discovered. Check that the host actually sees them:
 
 ```sh
-copilot skill list | grep pike-      # Copilot CLI
-claude -p "list your pike-* skills"  # Claude Code
+copilot skill list | grep roxen-       # Copilot CLI
+claude -p "list your roxen-* skills"   # Claude Code
 ```
 
 You should see `roxen-modules`.
