@@ -1,586 +1,250 @@
 ---
 name: roxen-modules
 description: >
-  Work in a Roxen WebServer codebase in Pike — recognising and navigating modules, the
-  module_type taxonomy, writing MODULE_LOCATION modules with find_file and response
-  mappings, writing RXML tags with RXML.Tag/RXML.Frame, the RequestID object, defvar
-  configuration, and logging. Use when reading or modifying Roxen modules, adding an RXML
-  tag, serving content from a Roxen module, or tracing which module handles a request.
-  Triggers on: Roxen, RXML, module_type, defvar, find_file, query_location, RXML.Tag,
-  RXML.Frame, MODULE_LOCATION, MODULE_TAG, RequestID, http_string_answer, roxen module.
+  Read, write and debug Roxen WebServer modules in Pike: which callback the server calls for
+  each module_type, find_file and response mappings, RXML tags and scopes (RXML.Tag,
+  RXML.Frame), settings with defvar, RequestID, caching, and the order in which modules see a
+  request. Also covers getting a Roxen server to start (Pike features, MariaDB). Use when a
+  Pike file uses module_type, defvar, find_file, query_location or RXML, when an RXML tag or
+  a module "does nothing", when tracing which module answers a URL, or when Roxen will not
+  start. Triggers on: Roxen, RXML, RequestID, MODULE_LOCATION, MODULE_TAG, MODULE_FILTER.
 ---
 
-# Roxen Modules
+# Roxen modules
 
-## When to Use
+Everything here holds in Roxen 8.3.806, 6.3 and 6.1 unless a line names a version.
+Roxen's own annotated templates are in `server/modules/examples/`.
 
-- Reading or modifying a Roxen module
-- Writing an RXML tag, or a module that serves content
-- Tracing which module handles a URL or request
-- Determining whether Pike files in a tree are Roxen modules
+## Recognise a module
 
-Verified against the Roxen source, branches `6.3` and `8.3.806`, and against a running
-Roxen 6.3 in [`lab/`](../../lab/).
+- Search for `constant module_type`: 134 of the 170 bundled module files have it. The usual
+  inherit is `inherit "module";`. Only 1 file writes `inherit "module.pike"`.
+- `module_type` is a bit field, such as `MODULE_LOCATION | MODULE_TAG`: read every bit.
+- Most source files are ISO-8859-1 and a few are UTF-8. Run `file` on a file before you edit
+  it, and write it back in the same encoding.
 
-Counts below are from the pinned `8.3.806` revision — 170 module files across
-`server/modules` and `server/more_modules`. **Other branches differ in totals but not in
-the rules**: Roxen 6.3 has 179 module files, yet `inherit "module.pike"` still appears in
-exactly 1 of them. Treat the ratios as the guidance and the absolute numbers as a
-snapshot.
+## Types and callbacks
 
-## File Encoding
+The server finds a callback by its exact name. A misspelt one is never called, and nothing
+is logged.
 
-Roxen sources are **ISO-8859-1**, not UTF-8 — most carry a latin-1 `©` in the copyright
-header. GNU `grep` and `ripgrep` both search them correctly, so no special flag is needed
-to read them.
+| `MODULE_` type | Function the server calls | Return value |
+|---|---|---|
+| `LOCATION` | `find_file(string path, RequestID id)`, `query_location()` | see below |
+| `TAG` (= `PARSER`) | `query_tag_set()`, inherited: collects the `Tag*` classes | |
+| `FILTER` | `filter(mapping\|int result, RequestID id)` | a mapping replaces the answer, 0 keeps it |
+| `FIRST` | `first_try(RequestID id)` | a mapping is the answer, 0 continues |
+| `LAST` | `last_resort(RequestID id)` | a mapping is the answer, 1 starts the request again |
+| `URL` | `remap_url(RequestID id, string file)` | a mapping is the answer, `id` continues with the changed request |
+| `FILE_EXTENSION` | `query_file_extensions()`, `handle_file_extension(Stdio.File file, string ext, RequestID id)` | a mapping, another file, or 0 |
+| `DIRECTORIES` | `parse_directory(RequestID id)` | a mapping |
+| `TYPES` | `type_from_extension(string ext)` | `({ type, encoding })` |
+| `LOGGER` | `log(RequestID id, mapping file)` | nonzero stops later loggers and the normal log |
+| `PROVIDER` | `query_provides()` | service name, or several in an array or multiset |
+| `USERDB` | `find_user(string name)` | see `examples/userdb_ex.pike` |
+| `AUTH` | `authenticate(RequestID id, UserDB db)` | a `User` or 0 |
 
-It matters when **writing**: preserve the existing encoding. Rewriting a latin-1 file as
-UTF-8 silently changes those bytes and leaves the tree mixed-encoding. Check before
-editing:
+`MODULE_EXTENSION` no longer works: the server only logs an error. No function is called for
+`PROXY`, `SECURITY`, `CONFIG`, `PROTOCOL`, `EXPERIMENTAL` and `DEPRECATED` (8.3 only).
 
-```bash
-file server/modules/filesystems/filesystem.pike
-# ISO-8859 text
-```
+## The order of a request
 
-## Recognising a Module
+1. `first_try()`, then `remap_url()`.
+2. `find_file()` of each location module whose mount point starts the path: higher
+   `_priority` first, then the longer mount point, until one returns nonzero.
+3. If it returned -1 (a directory): `parse_directory()`.
+4. If it returned a file object: `handle_file_extension()`, then the content type.
+   RXML in `.html`, `.htm` and `.rxml` files is evaluated here, by `tags/rxmlparse.pike`.
+   A server without that module sends the tags to the browser as they are.
+5. `filter()`. It does not see answers from `first_try()` and `last_resort()`.
+6. If there is still no mapping: `last_resort()`, then 404. Last of all, `log()`.
 
-Not every `.pike` file in a Roxen tree is a module. Check these, most reliable first:
+To find which module answers a URL, use "Resolve path..." in the administration interface:
+it shows this order for one URL. In the files, mount points are settings, so search the
+server's file in `configurations/`, then `TYPE_LOCATION` in the modules for the defaults.
 
-| Signal | Files | Notes |
-|--------|-------|-------|
-| `constant module_type = MODULE_…;` | 134 / 170 | **Strongest.** Also says what kind |
-| `inherit "module";` | 129 / 170 | **`"module"`, not `"module.pike"`** |
-| `#include <module.h>` | 126 / 170 | Angle-bracket include from `server/etc/include/` |
-| `defvar(...)` | 92 / 170 | Declares configuration variables |
-
-> **Do not detect on `inherit "module.pike"`.** That spelling appears in exactly **1 of
-> 170** files. Pike resolves `inherit "module"` to the `module.pike` program without the
-> extension; the extensionless form is idiomatic.
-
-Real header, from `server/modules/filesystems/filesystem.pike`:
+## Location modules
 
 ```pike
-inherit "module";
-inherit "socket";
-
-constant cvs_version= "$Id: … $";
-constant thread_safe=1;
-
+// pages.pike
 #include <module.h>
 #include <roxen.h>
-#include <stat.h>
-#include <request_trace.h>
-```
-
-Multiple inherits are normal. Angle-bracket includes resolve from `server/etc/include/`.
-
-## The `module_type` Taxonomy
-
-From `server/etc/include/module_constants.h`. It is a **bitfield** — a module can declare
-several kinds at once (`MODULE_LOCATION | MODULE_TAG`), so read every bit.
-
-| Constant | Bit | Role |
-|----------|-----|------|
-| `MODULE_ZERO` | 0 | No type; utility or base module |
-| `MODULE_EXTENSION` | 1<<0 | Handles a URL extension |
-| `MODULE_LOCATION` | 1<<1 | Mounted at a path; serves files |
-| `MODULE_URL` | 1<<2 | Rewrites or intercepts URLs |
-| `MODULE_FILE_EXTENSION` | 1<<3 | Claims file extensions |
-| `MODULE_TAG` (= `MODULE_PARSER`) | 1<<4 | Provides RXML tags |
-| `MODULE_LAST` / `MODULE_FIRST` | 1<<5 / 1<<6 | Runs last / first |
-| `MODULE_AUTH` | 1<<7 | Authentication |
-| `MODULE_MAIN_PARSER` | 1<<8 | Main content parser |
-| `MODULE_TYPES` | 1<<9 | Maps extensions to content types |
-| `MODULE_DIRECTORIES` | 1<<10 | Directory listings |
-| `MODULE_PROXY` | 1<<11 | Proxy behaviour |
-| `MODULE_LOGGER` | 1<<12 | Request logging |
-| `MODULE_FILTER` | 1<<13 | Post-processes responses |
-| `MODULE_PROVIDER` | 1<<15 | Provides services to other modules |
-| `MODULE_USERDB` | 1<<16 | User database |
-| `MODULE_PROTOCOL` | 1<<28 | Protocol handler |
-| `MODULE_CONFIG` | 1<<29 | Configuration interface |
-| `MODULE_SECURITY` | 1<<30 | Security |
-| `MODULE_EXPERIMENTAL` | 1<<31 | Marked experimental |
-
-`MODULE_PARSER` is a compatibility alias for `MODULE_TAG` — the same bit.
-
-## Callbacks
-
-| Callback | Files | Purpose |
-|----------|-------|---------|
-| `create()` | 100 | Declare `defvar()` configuration variables |
-| `start()` | 83 | Module enabled or reloaded |
-| `status()` | 50 | HTML status for the admin interface |
-| `find_file(path, id)` | 23 | **`MODULE_LOCATION`**: serve a file |
-| `stop()` | 18 | Cleanup on disable |
-| `filter(result, id)` | 13 | **`MODULE_FILTER`**: post-process a response |
-| `first_try(id)` | 11 | **`MODULE_FIRST`**: intercept early |
-| `query_location()` | 9 | **`MODULE_LOCATION`**: the mount path |
-| `parse_rxml(...)` | 4 | RXML parsing entry point |
-
-## Serving Content: `find_file` and Response Mappings
-
-A `MODULE_LOCATION` module mounts at `query_location()` and answers with `find_file()`:
-
-```pike
-#include <module.h>
 inherit "module";
 
 constant module_type = MODULE_LOCATION;
-constant module_name = "My Filesystem";
+constant module_name = "Example: pages";
+constant module_unique = 0;  // allows several copies in one server; the default is 1
+constant thread_safe = 1;    // without it the server makes one call at a time
+
+mapping pages = ([ "load": "text/plain", "who": "text/html" ]);
 
 void create() {
-  defvar("mountpoint", "/files/", "Mount point", TYPE_LOCATION,
-         "Where this module is mounted.");
+  // The inherited query_location() returns the setting "location".
+  defvar("location", "/example/", "Mount point", TYPE_LOCATION, "Where the pages are.");
 }
 
-string query_location() { return query("mountpoint"); }
+mixed find_file(string path, RequestID id) {   // path: what follows the mount point
+  if (path == "") return -1;                   // a directory: find_dir() lists it
+  if (path == "load") {
+    NOCACHE();
+    return Roxen.http_string_answer(sprintf("%d\n", gethrvtime()), "text/plain");
+  }
+  if (path == "who")
+    return Roxen.http_string_answer(
+      "<p>" + Roxen.html_encode_string(id->variables->who || "nobody") + "</p>");
+  return 0;                                    // not mine: the next module is asked
+}
 
-mixed find_file(string path, RequestID id) {
-  if (path == "hello")
-    return Roxen.http_string_answer("Hello", "text/plain");
-  return 0;      // 0 = not mine, keep looking
+array(string) find_dir(string path, RequestID id) {
+  return path == "" && indices(pages);
+}
+
+// ({ mode, size, atime, mtime, ctime, uid, gid }); size -2 is a directory
+array(int) stat_file(string path, RequestID id) {
+  if (path == "" || path == ".") return ({ 040755, -2, 0, 0, 0, 0, 0 });
+  return pages[path] && ({ 0100644, 0, 0, 0, 0, 0, 0 });
 }
 ```
 
-`path` is relative to the mount point. Returning `0` passes the request on.
+- **The server caches GET answers in RAM for up to 300 seconds.** When the answer changes
+  over time, call `NOCACHE()`, or `CACHE(seconds)` for a shorter limit. Both need
+  `<roxen.h>` and a variable named `id`.
+- `find_file()` returns a mapping, a `Stdio.File`, -1 or 0. A string is not served: the
+  client gets a 404.
+- Helpers: `Roxen.http_string_answer(text, type)`, `http_low_answer(status, html)`,
+  `http_status(status, message)`, `http_redirect(url, id)`. RXML in a returned mapping is not
+  evaluated; `http_rxml_answer(rxml, id)` evaluates it first.
+- `Stdio.File(path, "r")` throws when the file is missing; `open(path, "r")` returns 0.
 
-Response helpers live in `server/etc/modules/Roxen.pmod`. Signatures, verbatim:
-
-```pike
-mapping(string:mixed) http_string_answer(string text, string|void type)   // default text/html
-mapping(string:mixed) http_low_answer(int status_code, string data)
-mapping(string:mixed) http_status(int status_code, void|string message, mixed... args)
-mapping http_redirect(string url, RequestID|void id, multiset|void prestates,
-                      mapping|void variables, void|int http_code)
-string http_status_message(int status_code)
-```
-
-By usage across the bundled modules: `http_status` (101), `http_string_answer` (34),
-`http_redirect` (19), `http_low_answer` (19), `http_encode_url` (14),
-`http_rxml_answer` (9), `http_pipe_in_progress` (9).
-
-Use `Roxen.http_rxml_answer()` when the returned content should itself be RXML-parsed.
-
-## Writing RXML Tags
-
-A tag is a class inheriting `RXML.Tag`, containing a nested `Frame` class. Real example,
-from `server/modules/tags/countdown.pike`, unmodified:
+## RXML tags
 
 ```pike
-class TagCountdown {
+// tags.pike
+#include <module.h>
+inherit "module";
+
+constant module_type = MODULE_TAG;
+constant module_name = "Example: tags";
+
+class TagRepeat {                  // the class name must start with "Tag"
   inherit RXML.Tag;
-  constant name = "countdown";
-  constant flags = RXML.FLAG_EMPTY_ELEMENT;
+  constant name = "repeat-line";   // <repeat-line label="..." times="2">...</repeat-line>
+  mapping(string:RXML.Type) req_arg_types = ([ "label": RXML.t_text(RXML.PEnt) ]);
+  mapping(string:RXML.Type) opt_arg_types = ([ "times": RXML.t_int(RXML.PEnt) ]);
 
   class Frame {
     inherit RXML.Frame;
-
     array do_return(RequestID id) {
-      result = countdown(args, id);
+      string line = "<b>" + Roxen.html_encode_string(args->label) + "</b> " + content;
+      result = line * (args->times || 1);
       return 0;
     }
   }
 }
-```
 
-- `constant name` is the RXML tag name (`<countdown/>` here)
-- Inside `Frame`: `args` is the tag's attribute mapping, `content` its body, and assigning
-  `result` produces the output. Return `0` from `do_return` when done.
-- `CACHE(seconds)` (from `roxen.h`, expands to `REQUESTID->lower_max_cache(seconds)`)
-  limits how long the result may be cached.
-
-> **The class must be named `Tag*`.** `query_tag_set()` in `server/base_server/module.pike`
-> discovers tags with `glob("Tag*", indices(this_object()))`, then keeps those that are
-> `is_RXML_Tag`. A class named `CountdownTag` is **silently ignored** — no error, the tag
-> simply never exists. 132 of the 139 tag classes in `server/modules/tags/` follow this.
->
-> To register a tag that does not follow the naming rule, build a tag set explicitly:
-> ```pike
-> RXML.TagSet(this_module(), "_user_tag", ({ UserTagContents() }));
-> ```
-
-Inheritance counts across `server/modules/tags/`: `RXML.Tag` 163, `RXML.Frame` 118,
-`RXML.Value` 16, `RXML.Scope` 4.
-
-Flags by usage: `FLAG_EMPTY_ELEMENT` (51), `FLAG_DONT_RECOVER` (14), `FLAG_CUSTOM_TRACE`
-(5), `FLAG_SOCKET_TAG` (4), `FLAG_PROC_INSTR` (4), `FLAG_DONT_CACHE_RESULT` (4).
-
-## RXML Types and Entities
-
-### Types
-
-A tag declares what it accepts and produces with `content_type` and `result_type`:
-
-```pike
-class TagGreet {
-  inherit RXML.Tag;
-  constant name = "greet";
-  RXML.Type content_type = RXML.t_xml;    // what the body is parsed as
-  RXML.Type result_type  = RXML.t_string; // what do_return produces
-  ...
+void start(int when, Configuration conf) {
+  query_tag_set()->prepare_context = lambda(RXML.Context c) {
+    c->add_scope("example", ([ "unit": "pcs" ]));   // &example.unit;
+  };
 }
 ```
 
-Types seen across the bundled tag modules, by usage: `RXML.t_text` (140), `RXML.t_any`
-(49), `RXML.t_xml` (33), `RXML.t_nil` (26), plus `t_any_text`, `t_same`, `t_string`,
-`t_html`. `RXML.t_same` means "whatever the surrounding context is".
+- **A class named `RepeatTag` is skipped without a message.** The inherited
+  `query_tag_set()` collects `glob("Tag*", indices(this_object()))`.
+- **The parser in `content_type` decides whether tags in the body are evaluated**, not the
+  type. The default, `RXML.t_same(RXML.PXml)`, evaluates them, so declare nothing. Setting
+  `RXML.t_xml` or `RXML.t_same` without `(RXML.PXml)` gives the body unevaluated.
+- `result` goes into the page as it is: encode what comes from arguments or the request.
+  Entities in the page, such as `&form.name;`, are encoded unless they end in `:none`.
+- Arguments are strings unless a type is declared: `args->a + args->b` joins "1" and "2" to
+  "12". A missing required argument is an RXML error.
+- The output type is `result_types`, an array on the Tag. `result_type` on a Tag is ignored.
+  Leave it out: a page refuses a tag that gives only `RXML.t_text`.
+- A tag without a body: `constant flags = RXML.FLAG_EMPTY_ELEMENT;`.
+- RXML that `do_return` builds as a string is not evaluated. Use
+  `result = Roxen.parse_rxml(rxml, id);`.
+- `prepare_context` runs for every page, so keep it cheap. For values computed on demand,
+  give `add_scope` an object of a class that inherits `RXML.Scope`.
 
-Getting these wrong is a common source of double-parsed or under-parsed output: a body
-declared `t_text` is not RXML-parsed, one declared `t_xml` is.
-
-### Entities
-
-RXML reads variables as entities, `&scope.name;`:
-
-```
-&form.username;    submitted form variables
-&var.counter;      RXML variables set with <set>/<define>
-&client.ip;        client properties
-&page.path;        current page
-&cookie.session;   cookies
-&roxen.version;    server properties
-```
-
-`&var.*` dominates real usage. Scopes are supplied by modules — `set_entities` in
-`rxmltags.pike` registers the built-in ones, and a `MODULE_TAG` module can add its own by
-inheriting `RXML.Scope`.
-
-## Getting a Working Roxen Environment
-
-Roxen will not start unless Pike provides a specific set of modules, and each check
-is a hard `_exit(0)` in `roxenloader.pike` — not a warning. All of the following was
-established by building it in a container and reading the failures.
-
-| Requirement | How it fails, and what it needs |
-|-------------|--------------------------------|
-| Pike **8.0 or newer** | Roxen 6 states this itself. A newer Pike is not required |
-| `Regexp.PCRE` | Hard exit. **Not in Debian/Ubuntu's `pike8.0-full`** — Pike must be built with `libpcre3-dev` present |
-| `Gz` | Pike must be built against **zlib 1.2.x** (see below) |
-| `Sql.mysql` | Build Pike with `default-libmysqlclient-dev` present |
-| `Crypto.SHA256`, `AES.GCM`, `ECC.Curve` | Build with `nettle-dev` |
-| bignum | Build with `libgmp-dev` |
-| A MySQL server | Point Roxen at one via `server/mysql-location.txt` |
-
-Check before starting, rather than debugging a silent exit:
-
-```bash
-for m in Sql.mysql Regexp.PCRE Gz Crypto.SHA256 Crypto.AES.GCM Crypto.ECC.Curve; do
-  pike -e "write(\"$m: %s\\n\", undefinedp(master()->resolv(\"$m\")) ? \"MISSING\" : \"ok\");"
-done
-```
-
-### The zlib trap
-
-**Pike 8.0.1116 cannot build its `Gz` module against zlib 1.3.** Its configure run-test
-fails, while the header check passes:
-
-```
-zlib 1.2.11  ->  checking working libz... yes
-zlib 1.3     ->  checking working libz... no
-```
-
-`Gz.pmod` is only a stub (`#require constant(.___Gz)`), so without the C binding it
-silently does not load. `Roxen.pmod` calls `Gz.File` at line 1064, so Roxen dies there —
-and every later error is cascade from it. On a distro shipping zlib 1.3 (Ubuntu 24.04),
-build Pike on an older base or supply zlib 1.2.
-
-### The MariaDB reserved-word blocker
-
-**Roxen 6.3 will not initialise its schema on MariaDB 10.6 or newer** — and this is fixed
-in later Roxen, so check your branch before patching:
-
-| Branch | `db_schedules` |
-|--------|----------------|
-| 6.3 | `"offset INT UNSIGNED` — unquoted, breaks |
-| 8.3 | ``"`offset` INT UNSIGNED`` — already fixed upstream |
-
-On 6.3 the column is declared unquoted:
-
-```sql
-CREATE TABLE IF NOT EXISTS db_schedules (
-  ... period INT UNSIGNED NOT NULL DEFAULT 604800,
-      offset INT UNSIGNED NOT NULL DEFAULT 266400, ...
-```
-
-`offset` became a reserved word in MariaDB 10.6. Verified on 10.6.23:
-
-| Statement | Result |
-|-----------|--------|
-| `CREATE TABLE t (offset INT)` | syntax error |
-| ``CREATE TABLE t (`offset` INT)`` | ok |
-
-The failure is quiet and the consequence is not: `db_schedules` is never created, schema
-initialisation aborts, and the boot dies later on a missing `roxen.dbs` — an error that
-points nowhere near the real cause. On an affected branch, quote the identifier in
-`etc/modules/DBManager.pmod`:
-
-```sh
-sed -i 's/"offset INT UNSIGNED/"`offset` INT UNSIGNED/' etc/modules/DBManager.pmod
-```
-
-### `mysql.user` is a view on MariaDB 10.4+
-
-`DBManager.pmod` grants Roxen's own database users by writing to `mysql.user` and
-`mysql.db` directly:
+## Settings
 
 ```pike
-db->big_query("REPLACE INTO db (Host, Db, User, Select_priv, ...")
-```
+// counter.pike
+#include <module.h>
+inherit "module";
 
-Since MariaDB 10.4, `mysql.user` is a **view** over `global_priv`, so those writes fail:
+constant module_type = MODULE_PROVIDER;
+constant module_name = "Example: counter";
 
-```
-UPDATE user SET Select_priv='Y' WHERE Host='localhost' AND User='rw'  failed
-(View 'mysql.user' references invalid table(s) or column(s)...)
-```
-
-Roxen therefore never grants its `rw` user, cannot reach its databases, and **every page
-becomes a 404 with unparsed RXML** — a symptom that looks like a template or RXML problem
-and is really a privilege one. The debug log is where the real cause appears:
-
-```
-Internal server error: Mysql.mysql(): Couldn't connect to SQL-server
-Attempt to autocreate database "local" failed
-```
-
-Do not patch the SQL. Create the users with `GRANT`, the supported interface, before
-starting Roxen — then Roxen's own writes are redundant rather than load-bearing:
-
-```sql
-CREATE USER IF NOT EXISTS 'rw'@'localhost';
-CREATE USER IF NOT EXISTS 'ro'@'localhost';
-GRANT ALL PRIVILEGES ON *.* TO 'rw'@'localhost' WITH GRANT OPTION;
-GRANT SELECT ON *.* TO 'ro'@'localhost';
-```
-
-> Do **not** run `mariadb-upgrade` under `--skip-grant-tables` while trying to fix this.
-> It leaves the `mysql.user` view broken rather than repairing it, which produces the same
-> symptom from a different cause.
-
-### Enabling a module without the admin UI
-
-Configurations are files in the config directory. A module is enabled by adding it to the
-`EnabledModules` region:
-
-```xml
-<region name='EnabledModules'>
-  <var name='TestLab#0'> <int>1</int> </var>
-```
-
-Put the module in `server/modules/`, add that line, restart. `lab/TestLab.pike` is a
-working example — a `MODULE_LOCATION | MODULE_TAG` module that answers at its mount point
-and exercises `Roxen.html_encode_string`, `id->not_query`, `id->misc` and an RXML tag.
-
-### Repairing the template data directory
-
-Roxen seeds a template MySQL data directory whose `mysql.*` system tables predate modern
-MariaDB, so privilege loading fails. Repair it **in place** with `mariadb-upgrade` rather
-than re-initialising:
-
-- `mariadb-install-db` refuses on Roxen's datadir — the template's `ibdata1` is 10M while
-  install-db assumes its own default, giving *"The Auto-extending data file './ibdata1' is
-  of a different size"*. Passing Roxen's `my.cfg` via `--defaults-file` avoids that.
-- A fresh init also discards Roxen's `rw` user and its `roxen` and `local` databases, which
-  Roxen expects to exist. Upgrading in place keeps them.
-
-### Opening a port
-
-A Roxen with no configuration boots successfully and then exits **50** —
-`Failed to open any port` — which reads like a failure but is not. Create the initial
-administration server with `bin/create_configif.pike`; its prompts, in order, are server
-name, port URL, admin user, password, password again, and a confirmation.
-
-`lab/provision.sh` performs all of the above and ends with Roxen answering HTTP.
-
-### Pointing Roxen at a system MySQL
-
-Roxen expects a MySQL under `server/mysql/`. Redirect it with `server/mysql-location.txt`,
-read by `roxenloader.pike:mysql_location()`:
-
-```
-basedir = /usr
-mysqld = /usr/sbin/mariadbd
-mysqldump = /usr/bin/mariadb-dump
-myisamchk = /usr/bin/myisamchk
-mysqladmin = /usr/bin/mariadb-admin
-mysql_upgrade = /usr/bin/mariadb-upgrade
-```
-
-Roxen refuses MySQL versions it does not recognise; `-DALLOW_UNSUPPORTED_MYSQL` overrides
-that. Note Roxen seeds a template data directory whose system tables predate modern
-MariaDB, which is a separate hurdle from getting Pike right.
-
-## `./start --program` Does Not Boot Roxen
-
-`./start --program foo.pike` runs a program with Roxen's Pike, module path and include
-path — **not** inside the Roxen runtime. The handler in `server/start` is:
-
-```sh
-'--program')
-  program="$2"      # replaces base_server/roxenloader.pike
-```
-
-It *replaces* roxenloader rather than running after it, so the master swap and the ~145
-constants roxenloader installs never happen. Measured consequence:
-
-| Path | Does `Roxen.pmod` compile? |
-|------|---------------------------|
-| Real boot, roxenloader runs | **yes** |
-| `./start --program` | **no** — `RequestID` and friends are undefined |
-
-So `--program` is right for scripts that only need Roxen's paths, and cannot verify code
-that calls `Roxen.*`. Checking those needs a booted server.
-
-## Finding the Installation
-
-Nothing here works without the install root, and it is not on any path Pike knows about.
-Identify a root by `server/start`, never by directory name — packaged installs are
-usually versioned under `/usr/local`, while a source checkout typically sits in `/opt`:
-
-```bash
-for d in ${ROXEN_DIR:+"$ROXEN_DIR"} /usr/local/roxen* /opt/roxen* ~/roxen ~/Roxen; do
-  [ -x "$d/server/start" ] && { echo "$d"; break; }
-done
-```
-
-`/usr/local/roxen*` is globbed because installs are commonly version-suffixed. Verified
-against a real Roxen 6 tree, where `server/start` is present and executable.
-
-Everything below runs from `$ROOT/server`, not from `$ROOT`.
-
-## Running Roxen
-
-```bash
-./start                      # from the Roxen server root
-./start --config-dir=DIR     # alternate configuration directory (default: configurations/)
-```
-
-`start` is a `/bin/sh` wrapper that locates Pike and launches the server. Configuration
-lives in `configurations/` as generated files — a running server is administered through
-its **web-based configuration interface**, not by hand-editing those files.
-
-Practical consequence for an agent: **you cannot fully configure Roxen from the
-filesystem.** Mounting a module, setting a `defvar`, or enabling a site is done through
-the config interface, which writes those files itself. When asked to "add this module to
-the site", produce the module and then say which config-interface steps enable it, rather
-than fabricating config-file edits.
-
-## The `RequestID` Object
-
-`id` carries the request. Most-used members across the bundled modules:
-
-| Member | Uses | What it is |
-|--------|------|-----------|
-| `id->misc` | 804 | Per-request scratch mapping — where modules stash state |
-| `id->not_query` | 184 | The path part of the URL, without the query string |
-| `id->conf` | 163 | The `Configuration` object for this virtual server |
-| `id->variables` | 89 | Form and query variables |
-| `id->method` | 69 | `"GET"`, `"POST"`, … |
-| `id->real_variables` | 59 | Variables before any aliasing |
-| `id->prestate` | 47 | Prestate multiset from the URL |
-| `id->request_headers` | 37 | Incoming headers |
-| `id->raw_url` | 33 | The unprocessed URL |
-| `id->cookies` | 31 | Cookies |
-| `id->realfile` | 27 | Filesystem path, when one applies |
-| `id->remoteaddr` | 26 | Client address |
-
-`id->misc` dominates because it is the conventional channel for passing data between
-modules within one request.
-
-## Configuration with `defvar`
-
-```pike
 void create() {
-  defvar("mountpoint", "/files/", "Mount point", TYPE_LOCATION, "Help text.");
-  defvar("enabled", 1, "Enabled", TYPE_FLAG, "Turn the module on.");
+  defvar("style", "plain", "Style", TYPE_STRING_LIST, "How to write it.",
+         ({ "plain", "loud" }));
+  defvar("used", 0, "Used", TYPE_INT, "Number of calls so far.");
+}
+
+string query_provides() { return "example-counter"; }
+
+string next(string name) {
+  set("used", query("used") + 1);
+  save();
+  return name + " " + query("used") + (query("style") == "loud" ? "!" : "");
 }
 ```
 
-Read with `query("name")`, or the `QUERY(name)` macro. `QUERY()` used to be a valid lvalue
-and no longer is — write with `set("var", value)`.
+- A choice of one value is `TYPE_STRING_LIST` or `TYPE_INT_LIST` with the values as the sixth
+  argument. Without that argument the setting is a list. `TYPE_STRING` ignores it.
+- Types: `TYPE_STRING`, `INT`, `FLOAT`, `FLAG`, `TEXT`, `PASSWORD`, `LOCATION`, `URL`, `FILE`,
+  `DIR`, `FONT`, and the lists `STRING_LIST`, `INT_LIST`, `FILE_LIST`, `DIR_LIST`, `URL_LIST`.
+  `TYPE_MODULE` and `TYPE_CUSTOM` are defined too, but `defvar()` throws an error for them.
+- `create()` runs before the stored values are loaded, so `query()` gives only defaults
+  there. Read settings where you use them, or in `start(int when, Configuration conf)`:
+  `when` is 0 when the module is loaded and 2 after each save.
+- `set()` changes the value in memory. `save()` stores it and calls `start(2)`, so never call
+  `save()` from `start()`.
+- `query()` of an undeclared name throws an error.
 
-`TYPE_*` constants from `module.h`:
-
-```
-TYPE_STRING  TYPE_FILE  TYPE_INT  TYPE_DIR  TYPE_STRING_LIST  TYPE_MULTIPLE_STRING
-TYPE_INT_LIST  TYPE_MULTIPLE_INT  TYPE_FLAG  TYPE_TOGGLE  TYPE_DIR_LIST
-TYPE_LOCATION  TYPE_URL  TYPE_URL_LIST  TYPE_FILE_LIST  TYPE_PASSWORD  TYPE_TEXT
-TYPE_TEXT_FIELD  TYPE_FONT  TYPE_FLOAT  TYPE_MODULE  TYPE_CUSTOM
-```
-
-`TYPE_FLAG`/`TYPE_TOGGLE`, `TYPE_STRING_LIST`/`TYPE_MULTIPLE_STRING`, and
-`TYPE_INT_LIST`/`TYPE_MULTIPLE_INT` are pairs of aliases.
-
-## Logging and Debugging
+Another module uses the service through the server's configuration:
 
 ```pike
-report_debug("...");     // 53 uses
-report_error("...");     // 45
-report_warning("...");   // 28
-report_notice("...");    // 19
+id->conf->call_provider("example-counter", "next", "x");   // 0 when no module offers it
+id->conf->get_provider("example-counter")->next("x");      // error when no module offers it
 ```
 
-`#include <request_trace.h>` brings in `TRACE_ENTER` / `TRACE_LEAVE`, which annotate the
-per-request trace shown when request tracing is enabled — the fastest way to see which
-modules touched a request and in what order.
+## Filters
 
-## Codebase Layout
+```pike
+// filter.pike
+#include <module.h>
+inherit "module";
 
-```
-server/modules/
-├── tags/          RXML tag modules       (MODULE_TAG)
-├── filesystems/   file serving           (MODULE_LOCATION)
-├── graphics/      image generation
-├── scripting/     cgi, php, perl, pikescript, servlet, fastcgi, webapp
-├── filters/       response filters       (MODULE_FILTER)
-├── security/      access control         (MODULE_SECURITY)
-├── logging/       request logging        (MODULE_LOGGER)
-├── proxies/       proxy modules          (MODULE_PROXY)
-├── directories/   directory listings     (MODULE_DIRECTORIES)
-├── database/  ldap/  throttling/  js-support/
-└── configuration/  compat/  examples/  misc/
-server/more_modules/  additional modules (flat, no subdirectories)
-server/base_server/   core: configuration.pike, roxen.pike, module.pike
-server/etc/include/   module.h, module_constants.h, roxen.h, config.h
-server/etc/modules/   Roxen.pmod — the http_* response helpers
+constant module_type = MODULE_FILTER;
+constant module_name = "Example: filter";
+
+mapping filter(mapping|int result, RequestID id) {
+  if (!mappingp(result)) return 0;                             // 0: no answer, -1: directory
+  if (!has_prefix(result->type || "", "text/css")) return 0;   // may have "; charset=..."
+  string body = result->data || (result->file && result->file->read());
+  return body && result + ([ "data": body + "\n/* example */\n", "file": 0 ]);
+}
 ```
 
-The directory hints at a module's type, but confirm with `constant module_type`.
+In such a module, `filter()` no longer means Pike's own function. Write `predef::filter()`.
 
-## Request Handling Order
+## The request
 
-1. `MODULE_FIRST` modules run `first_try()`
-2. URL modules may rewrite the request
-3. The `MODULE_LOCATION` module with the longest matching `query_location()` prefix gets
-   `find_file()`
-4. Content type is assigned, possibly by a `MODULE_TYPES` module
-5. Parsers (`MODULE_TAG` / `MODULE_MAIN_PARSER`) run if the content type calls for it
-6. `MODULE_FILTER` modules post-process via `filter()`
-7. `MODULE_LOGGER` modules log
+- `id->variables` has form and query values as strings. A repeated name is joined with
+  `"\0"`; `id->real_variables` has the array of values.
+- `id->misc` is a mapping for this request, and the way to hand data to a later module.
+- `id->not_query` is the path without the query string. `id->conf` is the server.
+- `report_debug()`, `report_notice()`, `report_warning()` and `report_error()` take a
+  `sprintf` format and write to the debug log.
 
-To find which module owns a path:
+## Add a module to a server
 
-```bash
-grep -rn 'query_location\|defvar("mountpoint"' --include='*.pike' .
-```
+Put your own modules in `local/modules/`, beside `server/`. That is the first of the two
+default module directories. An administrator adds the module and changes its settings in
+the administration interface. A running server rewrites its files in `configurations/`, so
+edit those only while it is stopped.
 
-## Checklist
-
-- [ ] Identified modules by `constant module_type`, not by filename
-- [ ] Used `inherit "module"` (no `.pike`)
-- [ ] Checked every bit of `module_type` — it is a bitfield
-- [ ] RXML tag classes named `Tag*`, or registered via an explicit `RXML.TagSet`
-- [ ] `find_file` returns `0` for "not mine", a `Roxen.http_*` mapping otherwise
-
-## See Also
-
-Roxen modules are Pike programs, so Pike language and toolchain knowledge applies on top
-of this skill — module resolution, testing, runtime introspection, and the autodoc
-pipeline live in
-[pike-agent-skills](https://github.com/TheSmuks/pike-agent-skills).
-
-## Reference
-
-- `references/module-anatomy.md` — annotated skeletons per module_type, includes, tracing
+Read [references/running-roxen.md](references/running-roxen.md) when you must start a server,
+add a module without the interface, or run a script with Roxen's modules.
