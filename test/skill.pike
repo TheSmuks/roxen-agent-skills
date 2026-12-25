@@ -65,6 +65,7 @@ int run(array(string) args) {
   check("a page refuses a tag that gives only RXML.t_text", has_value(fails(page, claims, "<refused>x</refused>") || "", "text/html is expected"));
   check("arguments are strings by default", page(claims, "<join a='1' b='2'/>") == "12");
   check("result goes into the page as it is, without evaluation", page(claims, "<raw a='&form.name;'/>") == "<default>x</default><i>");
+  check("a returned array is evaluated when result_types has a parser", page(claims, "<built/>") == "[x]" && page(claims, "<unbuilt/>") == "<default>x</default>");
 
   check("counter.pike: query_provides(), and the setting is saved", counter->query_provides() == "example-counter" && counter->next("x") == "x 1" && counter->next("x") == "x 2" && sizeof(TEST_CONF->saved) == 2);
   check("a choice is TYPE_STRING_LIST or TYPE_INT_LIST with a sixth argument", has_prefix(sprintf("%O", claims->getvar("one")), "Variable.StringChoice") && has_prefix(sprintf("%O", claims->getvar("number")), "Variable.IntChoice") && has_prefix(sprintf("%O", counter->getvar("style")), "Variable.StringChoice"));

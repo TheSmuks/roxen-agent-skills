@@ -162,10 +162,11 @@ void start(int when, Configuration conf) {
 - Arguments are strings unless a type is declared: `args->a + args->b` joins "1" and "2" to
   "12". A missing required argument is an RXML error.
 - The output type is `result_types`, an array on the Tag. `result_type` on a Tag is ignored.
-  Leave it out: a page refuses a tag that gives only `RXML.t_text`.
+  Normally leave it out: a page refuses a tag that gives only `RXML.t_text`.
 - A tag without a body: `constant flags = RXML.FLAG_EMPTY_ELEMENT;`.
-- RXML that `do_return` builds as a string is not evaluated. Use
-  `result = Roxen.parse_rxml(rxml, id);`.
+- To output RXML that must be evaluated, `return ({ rxml });` from `do_return` and declare
+  `array(RXML.Type) result_types = ({ RXML.t_any(RXML.PXml) });`. Without the parser it stays
+  text. Do not call `Roxen.parse_rxml()` inside a tag: caching and streaming stop working.
 - `prepare_context` runs for every page, so keep it cheap. For values computed on demand,
   give `add_scope` an object of a class that inherits `RXML.Scope`.
 
@@ -203,7 +204,7 @@ string next(string name) {
   there. Read settings where you use them, or in `start(int when, Configuration conf)`:
   `when` is 0 when the module is loaded and 2 after each save.
 - `set()` changes the value in memory. `save()` stores it and calls `start(2)`, so never call
-  `save()` from `start()`.
+  `save()` from `start()`. It also clears the server's module caches: not for every request.
 - `query()` of an undeclared name throws an error.
 
 Another module uses the service through the server's configuration:

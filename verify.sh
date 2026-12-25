@@ -162,6 +162,8 @@ says "remap_url, find_file, parse_directory, handle_file_extension, content type
   'url_modules\(\).*location_modules\(\).*if\(fid == -1\).*parse_directory\(id\).*if\(objectp\(fid\) && \(tmp = file_extension_modules.*if\(objectp\(fid\)\).*type_from_filename'
 says "locations: _priority first, then the longer mount point" $CONF '^array location_modules\(' \
   'me->query\("_priority"\); if \(pri != prev_pri\) \{ // Order after longest prefix length sort\(map\(level_locations, lambda\(string loc\) \{ return -sizeof\(loc\);'
+says "a higher priority comes first" $CONF '^private array\(function\|RoxenModule\) low_module_lookup' \
+  'reverse\(filter\(sorted_modules,'
 says "modules are sorted by priority" $CONF '' \
   'sorted_module_types = map\(sorted_modules, module_sort_key\); sort\(sorted_module_types, sorted_modules\);'
 says "a mapping from find_file is returned before any RXML evaluation" $CONF "$GET" \
@@ -200,7 +202,8 @@ says "a listing leaves out names without a stat_file()" base_server/module.pike 
 
 # --------------------------------------------------- RXML, settings and the request
 echo; echo "RXML, settings and the request"
-says "Roxen.parse_rxml(rxml, id)" $ROXEN '' 'string parse_rxml\(string what, RequestID id'
+says "Roxen.parse_rxml() is not for use inside a tag" $ROXEN '^string parse_rxml\(' \
+  'Try to avoid using this function to parse recursively;.*p-code //! compilation, streaming operation and continuations, won.t work'
 says "prepare_context runs for each new context" etc/modules/RXML.pmod/module.pmod '' \
   'Context ctx = Context \(this_object\(\), id\); call_prepare_funs \(ctx\);.*if \(prepare_context\) funs \+= \(\{prepare_context\}\);'
 says "stored settings are set after create() and before start()" $CONF '' \
@@ -208,11 +211,11 @@ says "stored settings are set after create() and before start()" $CONF '' \
 says "start(0, conf) when the module is loaded" $CONF '^void call_high_start_callbacks' \
   '\(me, "start", 0, this, newly_added\)|me->start\( ?0, this_object\(\), newly_added'
 says "save() stores and calls start(2, conf)" $CONF '^int save_one\(' \
-  'store\(q, o->query\(\), 0, this_object\(\)\);.*("start", 2, this|o->start\( ?2, this)'
+  'store\(q, o->query\(\), 0, this_object\(\)\); invalidate_cache\(\);.*("start", 2, this|o->start\( ?2, this)'
 says "save() is save_one() of the server" base_server/module.pike '' \
   'my_configuration\(\)->save_one\( this_object\(\) \);.{0,120}void save\(\) \{ save_me\(\); \}'
-says "call_provider() gives 0 without a provider" $CONF '^mixed call_provider' \
-  'foreach\(get_providers\(provides\), RoxenModule mod\)'
+says "call_provider() gives the first nonzero result, else 0" $CONF '^mixed call_provider' \
+  'foreach\(get_providers\(provides\), RoxenModule mod\) .*if \(ret = f\(@args\)\) \{ return ret; \} \} \} \} ?$'
 says "get_provider() gives 0 without a provider" $CONF '^RoxenModule get_provider\(' \
   'if ?\(sizeof ?\(prov\)\) return prov\[0\]; return 0;'
 says "id->variables joins repeated values with \\0" base_server/prototypes.pike '' \
@@ -223,13 +226,14 @@ says "id->misc hands data to other modules" base_server/prototypes.pike '' \
 says "id->not_query is the path below the server's URL" base_server/prototypes.pike '' \
   'string not_query; //! The path to the requested resource that is below the virtual //! server.s mountpoint'
 for f in debug notice warning error; do
+  says "report_$f() writes to the debug log" $LOADER "^void report_$f\\(" 'debug log'
   says "report_$f() takes a sprintf format" $LOADER '' "void report_$f\((LocaleString\|)?sprintf_format message"
 done
 says "module directories: local/modules/, then modules/" base_server/global_variables.pike '' \
   'defvar\("ModuleDirs", \(\{ "\$LOCALDIR/modules/", "modules/" \}\)'
 says "local/ is beside server/" start '' ' LOCALDIR=\.\./local '
-says "a running server writes the whole configuration file again" base_server/read_config.pike '' \
-  'void save_it\(string cl, (array\(mapping\)|mapping) data\)'
+says "a running server writes the whole configuration file again" base_server/read_config.pike '^private void really_save_it' \
+  'encode_regions\( data(\[0\])?, config \);.*(safe_save_config_file\(config_name, enc_data\)|fd->write\( data \))'
 for f in location filter last userdb_ex common_api; do
   says "modules/examples/$f.pike is a module" modules/examples/$f.pike '' 'inherit "module"'
 done
@@ -259,8 +263,9 @@ says "mysql-location.txt has exactly the six keys" $LOADER '' \
   '\(< "basedir", "mysqld", "myisamchk", "mysqladmin", "mysqldump", "mysql_upgrade",? >\)|"mysql_upgrade", .{0,60}>\)'
 says "10.x and 11.x need the define, 10.2 never works" $LOADER '' \
   'mariadb_maybe_versions = \(\{ "5\.\*", "10\.\*", "11\.\*" \}\);.*mariadb_bad_versions = \(\{ "10\.2\.\*" \}\);.*#ifdef ALLOW_UNSUPPORTED_MYSQL'
-in_versions 8.3 says "8.3 supports MariaDB up to 10.6" $LOADER '' 'mariadb_good_versions = [^;]*"10\.6\.\*" \}\);'
-in_versions '6.3 6.1' says "6.x supports MariaDB up to 10.3" $LOADER '' 'mariadb_good_versions = [^;]*"10\.3\.\*" \}\);'
+good='mariadb_good_versions = \(\{ "5\.5\.\*", "10\.0\.\*", "10\.1\.\*", "10\.3\.\*"'
+in_versions 8.3 says "8.3 accepts MariaDB 5.5, 10.0, 10.1, 10.3 and 10.6" $LOADER '' "$good, \"10\.6\.\*\" \}\);"
+in_versions '6.3 6.1' says "6.x accepts MariaDB 5.5, 10.0, 10.1 and 10.3" $LOADER '' "$good \}\);"
 in_versions 8.3 says "8.3 quotes the column offset" $DBM '' '"`offset` INT UNSIGNED'
 in_versions 8.3 says "8.3 creates its users with GRANT" $DBM 'void set_perms_in_user_table' 'CREATE USER IF NOT EXISTS.*GRANT ALL PRIVILEGES'
 in_versions '6.3 6.1' says "6.x writes to mysql.user" $DBM 'void set_perms_in_user_table' 'REPLACE INTO user .*UPDATE user SET'
@@ -281,6 +286,9 @@ else
 fi
 says "the EnabledModules region" bin/create_configif.pike '' \
   "<region name='EnabledModules'> <var name='config_filesystem#0'> <int>1</int> </var>"
+says "config_filesystem#0 is a file name without .pike" modules/configuration/config_filesystem.pike '' 'inherit "module"'
+says "#0 is a copy of the module" $CONF '' 'sscanf \(modname, "%s#%d", string base_modname, int mod_copy\)'
+says "the default mount point has TYPE_LOCATION" modules/filesystems/filesystem.pike '' 'TYPE_LOCATION'
 says "--program replaces the loader" start '' "program=\"?base_server/roxenloader\.pike\"?.*'--program'\) program=\"\\\$2\""
 
 # ------------------------------------------------------------ run the printed modules

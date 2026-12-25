@@ -35,6 +35,13 @@ class TagJoin {
     array do_return(RequestID id) { result = args->a + args->b; return 0; }
   }
 }
+class Build {
+  inherit RXML.Tag;
+  constant flags = RXML.FLAG_EMPTY_ELEMENT;
+  class Frame { inherit RXML.Frame; array do_return(RequestID id) { return ({ "<default>x</default>" }); } }
+}
+class TagBuilt { inherit Build; constant name = "built"; array(RXML.Type) result_types = ({ RXML.t_any(RXML.PXml) }); }
+class TagUnbuilt { inherit Build; constant name = "unbuilt"; }
 class TagRaw {
   inherit RXML.Tag;
   constant name = "raw";

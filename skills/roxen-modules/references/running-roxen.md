@@ -46,8 +46,8 @@ mysqladmin = /usr/bin/mariadb-admin
 mysql_upgrade = /usr/bin/mariadb-upgrade
 ```
 
-`./start -DALLOW_UNSUPPORTED_MYSQL` accepts other 10.x and 11.x versions than the supported ones
-(8.3: up to 10.6; 6.3 and 6.1: up to 10.3), but never MariaDB 10.2.
+The start accepts MariaDB 5.5, 10.0, 10.1 and 10.3, and in 8.3 also 10.6. Other 10.x and 11.x
+versions need `./start -DALLOW_UNSUPPORTED_MYSQL`. MariaDB 10.2 is always refused.
 
 Roxen 6.1 and 6.3 need two repairs that 8.3 has built in:
 
