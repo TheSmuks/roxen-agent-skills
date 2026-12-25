@@ -218,6 +218,10 @@ says "get_provider() gives 0 without a provider" $CONF '^RoxenModule get_provide
 says "id->variables joins repeated values with \\0" base_server/prototypes.pike '' \
   'separated with \\0 \(the null character\) in this mapping'
 says "id->real_variables has arrays" base_server/prototypes.pike '' 'mapping \(string:array ?(\(string\) ?)?\) real_variables;'
+says "id->misc hands data to other modules" base_server/prototypes.pike '' \
+  'mapping misc; [^;]*your own request-local data for //! passing between modules'
+says "id->not_query is the path below the server's URL" base_server/prototypes.pike '' \
+  'string not_query; //! The path to the requested resource that is below the virtual //! server.s mountpoint'
 for f in debug notice warning error; do
   says "report_$f() takes a sprintf format" $LOADER '' "void report_$f\((LocaleString\|)?sprintf_format message"
 done

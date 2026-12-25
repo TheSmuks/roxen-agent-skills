@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Roxen](https://img.shields.io/badge/roxen-6.1_%7C_6.3_%7C_8.3-informational.svg)](https://www.roxen.com/)
-[![Verified](https://img.shields.io/badge/checks-162_against_real_source-brightgreen.svg)](verify.sh)
+[![Verified](https://img.shields.io/badge/checks-164_against_real_source-brightgreen.svg)](verify.sh)
 [![Agents](https://img.shields.io/badge/agents-Copilot_%7C_Codex_%7C_Claude-8957e5.svg)](#install)
 
 An agent skill for working in a [Roxen WebServer](https://www.roxen.com/) codebase: reading and

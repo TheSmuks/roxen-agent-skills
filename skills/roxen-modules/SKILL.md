@@ -238,7 +238,8 @@ In such a module, `filter()` no longer means Pike's own function. Write `predef:
 - `id->variables` has form and query values as strings. A repeated name is joined with
   `"\0"`; `id->real_variables` has the array of values.
 - `id->misc` is a mapping for this request, and the way to hand data to a later module.
-- `id->not_query` is the path without the query string. `id->conf` is the server.
+- `id->not_query` is the path below the server's URL, without the query string. `id->conf` is the
+  server.
 - `report_debug()`, `report_notice()`, `report_warning()` and `report_error()` take a
   `sprintf` format and write to the debug log.
 
