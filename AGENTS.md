@@ -1,52 +1,23 @@
 # Roxen Working Rules
 
-High-frequency correctness rules for working in a [Roxen WebServer](https://www.roxen.com/)
-codebase, in a format any coding agent can read. The full skill lives in `skills/`.
+For code that runs in [Roxen WebServer](https://www.roxen.com/). They hold in Roxen 8.3.806, 6.3
+and 6.1. The full text is the skill in `skills/roxen-modules/`, where it is installed.
 
-Verified against Roxen branches `6.3` and `8.3.806`; run `./verify.sh` to re-check every
-number against real Roxen source.
-
-## Recognising a module
-
-- Identify a Roxen module by `constant module_type = MODULE_…;` (134 of 170 bundled module
-  files), not by filename or directory.
-- The inherit form is `inherit "module";` — **not** `inherit "module.pike"`, which appears
-  in 1 of 170 files. Pike resolves the extensionless form to `module.pike`.
-- `module_type` is a **bitfield**: `MODULE_LOCATION | MODULE_TAG` is legal. Read every bit
-  before deciding what a module does.
-
-## RXML tags
-
-- Tag classes **must be named `Tag*`**. `query_tag_set()` finds them with
-  `glob("Tag*", indices(this_object()))`, so a class named `GreetTag` is **silently
-  skipped** — no error, the tag simply never exists. This is the most common reason a new
-  tag "does nothing".
-- Register a non-conforming class explicitly with `RXML.TagSet(this_module(), name, ({ … }))`.
-- A tag is `inherit RXML.Tag` + `constant name` + a nested `class Frame` inheriting
-  `RXML.Frame`, whose `do_return(RequestID id)` assigns `result` and returns `0`.
-
-## Serving content
-
-- `find_file(path, id)` returns `0` for "not mine", otherwise a response mapping from
-  `Roxen.http_string_answer()`, `http_low_answer()`, `http_status()`, or `http_redirect()`.
-- `query_location()` is the mount point; `path` in `find_file` is relative to it.
-- Use `Roxen.http_rxml_answer()` when the returned content should itself be RXML-parsed.
-
-## Request state
-
-- `id->misc` is the per-request scratch mapping and the conventional channel for passing
-  data between modules (804 uses across the bundled modules).
-- `id->not_query` is the path without the query string; `id->variables` the form/query
-  variables; `id->conf` the `Configuration` object.
-
-## Encoding
-
-- Roxen sources are **ISO-8859-1**. `grep` and `ripgrep` read them correctly with no
-  special flags — this matters when **writing**: preserve the encoding rather than
-  rewriting files as UTF-8.
-
-## Pike
-
-Roxen modules are Pike programs. Language and toolchain rules — module resolution,
-testing, introspection, autodoc — are in
-[pike-agent-skills](https://github.com/TheSmuks/pike-agent-skills).
+- Find modules by `constant module_type`. It is a bit field, such as
+  `MODULE_LOCATION | MODULE_TAG`. Write `inherit "module";`, without `.pike`.
+- The server finds callbacks by exact name, for example `find_file(string path, RequestID id)`,
+  `filter(mapping|int result, RequestID id)` and `first_try(RequestID id)`. A misspelt one is
+  never called, and nothing is logged.
+- `find_file()` returns a mapping such as `Roxen.http_string_answer(text, type)`, a file object,
+  -1 for a directory, or 0 for "not mine". A returned string gives a 404.
+- GET answers stay in a RAM cache for up to 300 seconds. Include `<roxen.h>` and call `NOCACHE()`
+  or `CACHE(seconds)` when the answer changes over time.
+- The class of an RXML tag must be named `Tag*`. A class named `GreetTag` is skipped without a
+  message.
+- The body of a tag is evaluated by default. Setting `content_type` to a type without
+  `(RXML.PXml)` turns that off.
+- A tag's `result` goes into the page as it is. Use `Roxen.html_encode_string()` on arguments and
+  on form values.
+- Read settings with `query()` where you use them, or in `start()`. In `create()` they still have
+  their default values.
+- Before you edit a source file, check its encoding with `file` and keep it. Most are ISO-8859-1.

@@ -28,7 +28,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Roxen's startup checks, and the dev package each one needs:
-#   Sql.mysql      -> default-libmysqlclient-dev
+#   Mysql.mysql    -> default-libmysqlclient-dev
 #   Regexp.PCRE    -> libpcre3-dev
 #   Crypto.*       -> nettle-dev
 #   bignum support -> libgmp-dev
@@ -79,8 +79,8 @@ RUN sed -i 's/"offset INT UNSIGNED NOT NULL DEFAULT 266400, "/"`offset` INT UNSI
     && echo "patched DBManager schema for MariaDB reserved word"
 
 # Fail the build here if Pike lacks anything Roxen hard-requires, rather than
-# letting it surface later as a silent _exit(0) during Roxen startup.
-RUN for m in Sql.mysql Regexp.PCRE Gz Crypto.SHA256 Crypto.AES.GCM Crypto.ECC.Curve; do \
+# letting Roxen stop with exit code 0 when it starts.
+RUN for m in Mysql.mysql Regexp.PCRE Gz Crypto.SHA256 Crypto.AES.GCM Crypto.ECC.Curve; do \
       pike -e "if (undefinedp(master()->resolv(\"$m\"))) { werror(\"MISSING: $m\n\"); exit(1); }" \
         || exit 1; \
     done && echo "all Roxen-required Pike modules present"

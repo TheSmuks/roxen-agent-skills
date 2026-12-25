@@ -1,16 +1,15 @@
 # roxen-agent-skills
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Roxen](https://img.shields.io/badge/roxen-6.3_%7C_8.3-informational.svg)](https://www.roxen.com/)
-[![Verified](https://img.shields.io/badge/checks-78%2F78_against_real_source-brightgreen.svg)](verify.sh)
+[![Roxen](https://img.shields.io/badge/roxen-6.1_%7C_6.3_%7C_8.3-informational.svg)](https://www.roxen.com/)
+[![Verified](https://img.shields.io/badge/checks-173_against_real_source-brightgreen.svg)](verify.sh)
 [![Agents](https://img.shields.io/badge/agents-Copilot_%7C_Codex_%7C_Claude-8957e5.svg)](#install)
 
-Agent skills for working in a [Roxen WebServer](https://www.roxen.com/) codebase —
-recognising and navigating modules, writing RXML tags, serving content, and tracing
-requests.
+An agent skill for working in a [Roxen WebServer](https://www.roxen.com/) codebase: reading and
+writing modules, RXML tags, settings, the order of a request, and starting a server.
 
-Every fact here is checked against **real Roxen source**: `./verify.sh` fetches
-`pikelang/Roxen` at a pinned commit and asserts each documented count, signature, and rule.
+[`verify.sh`](verify.sh) checks the text against Roxen's source in versions 8.3.806, 6.3.1779 and
+6.1.248, and runs the modules printed in the skill with Roxen's own RXML and module code.
 
 ## Install
 
@@ -53,7 +52,7 @@ cd your-roxen-project
 | `install.sh copilot` | `./.github/skills/` + `./.github/instructions/` | GitHub Copilot, this project |
 | `install.sh copilot-user` | `~/.copilot/skills/` | Copilot, all projects |
 | `install.sh claude` | `~/.claude/skills/` | Claude, all projects |
-| `install.sh claude-project` | `./.claude/skills/` + `AGENTS.md` | Claude, this project |
+| `install.sh claude-project` | `./.claude/skills/` + `CLAUDE.md` | Claude, this project |
 | `install.sh codex` | `./.agents/skills/` + `AGENTS.md` | Codex |
 | `install.sh agents-user` | `~/.agents/skills/` | any agent, all projects |
 | `install.sh agents` | `AGENTS.md` only | Cursor, Zed, Amp, anything AGENTS.md-aware |
@@ -63,85 +62,44 @@ The Copilot instructions file applies automatically to `.pike`, `.rxml`, and any
 
 `lab/` is a development harness, not part of the install — clone the repo to use it.
 
-## Skill
+## Contents
 
-| Skill | Covers |
-|-------|--------|
-| [`roxen-modules`](skills/roxen-modules/) | Module detection, the `module_type` bitfield, callbacks, `find_file` and response mappings, RXML tags, `RequestID`, `defvar`, logging and tracing |
-
-## Three things that bite
-
-**Tag classes must be named `Tag*`.** `query_tag_set()` discovers them with
-`glob("Tag*", indices(this_object()))`, so a class named `GreetTag` is **silently
-skipped** — no error, the tag simply never exists. It is the most common reason a newly
-written RXML tag does nothing. Register non-conforming classes explicitly with
-`RXML.TagSet(...)`.
-
-**Modules use `inherit "module";`, not `inherit "module.pike";`.** The `.pike` spelling
-appears in exactly **1 of 170** bundled module files. Detecting on it misses ~99% of real
-modules — use `constant module_type` (134/170) as the primary signal.
-
-**`module_type` is a bitfield.** `MODULE_LOCATION | MODULE_TAG` is legal and common. Match
-on bits, not on a single constant.
+| File | Covers |
+|------|--------|
+| [`SKILL.md`](skills/roxen-modules/SKILL.md) | What the server calls for each module type, the order of a request, `find_file`, RXML tags, settings, filters, caching |
+| [`running-roxen.md`](skills/roxen-modules/references/running-roxen.md) | What Pike needs, MariaDB, adding a module without the interface, `--program` |
+| [`AGENTS.md`](AGENTS.md) | The rules that go wrong most often, for agents that read only this file |
 
 ## Verify
 
 ```bash
-./verify.sh                          # fetches pinned pikelang/Roxen
-ROXEN_SRC=/path/to/Roxen ./verify.sh # or check your own tree
+./verify.sh                            # fetches the three pinned Roxen commits
+ROXEN_SRC=/path/to/Roxen ./verify.sh   # checks your own tree instead
+PIKE=/path/to/pike ./verify.sh         # the Pike that runs the modules; it needs Gz
 ```
 
-```
-passed: 73   failed: 0
-```
+It counts skipped checks too, so the total is the same on every machine. Without a Pike that has
+`Gz`, the checks that run code are skipped and shown as such.
 
-Checks the module-signal counts, the full `MODULE_*` taxonomy, tag discovery in
-`module.pike`, the `Roxen.pmod` response-helper signatures, the `CACHE()` and `QUERY()`
-macros, and source encoding. Run it against your own Roxen tree to see where it differs
-from upstream.
+What it cannot check, because the source does not say it:
 
-> Counts are pinned to the commit they were measured at
-> (`6ed4566`). Override with `ROXEN_PIN` to re-measure against another revision.
+- Statements marked **Lab** in `running-roxen.md`. They were seen once in the container in
+  [`lab/`](lab/), which needs Docker. `lab/provision.sh` and `lab/load-module.sh` repeat them.
+- That the packages of Debian and Ubuntu lack `Regexp.PCRE`: from the build dependencies and file
+  lists of Debian 13 and Ubuntu 24.04.
+- That `offset` is reserved from MariaDB 10.6 and `mysql.user` a view from 10.4: from MariaDB's
+  documentation.
+- The headers a Pike build needs: from `lab/Dockerfile`.
 
-## Getting Roxen running at all
+## Does it help?
 
-[`lab/`](lab/) is a container with Pike 8.0.1116 and a real Roxen 6.3, used to verify these
-skills against a running system. Building it surfaced several dead ends that present as a
-silent exit with no diagnostic — the worst kind to debug:
-
-- Debian/Ubuntu's `pike8.0-full` **has no `Regexp.PCRE`**, and Roxen hard-exits without it
-- **Pike 8.0.1116 cannot build `Gz` against zlib 1.3** — and `Roxen.pmod` calls `Gz.File`
-  at line 1064, so one missing module produced ~97 cascading errors
-- `./start --program` **does not** boot Roxen; it replaces `roxenloader.pike`
-
-[`lab/provision.sh`](lab/provision.sh) takes it all the way to a serving instance:
-
-```
-$ docker run --rm -p 8080:8080 pike-roxen-lab /lab/provision.sh
-Roxen is serving on http://127.0.0.1:8080/ (401 until you authenticate)
-Server: Roxen/6.3.1779-git
-```
-
-The last blocker was a **reserved word**: Roxen 6.3 declares a `db_schedules` column named
-`offset`, which MariaDB 10.6 rejects unquoted — so the schema never initialises and the
-boot dies later on a missing `roxen.dbs`, nowhere near the cause. Fixed upstream by 8.3.
-
-The skill's *Getting a Working Roxen Environment* section has the full list, and
-`verify.sh` asserts each claim against Roxen's source.
-
-## Does it actually help?
-
-[`EVAL.md`](EVAL.md) is a 7-probe hand-run check of whether an agent's *behaviour* changes
-with the skill installed. Each probe targets a misconception where the no-skill answer is
-wrong — naming a tag class `GreetTag` instead of `TagGreet`, hand-editing config files,
-searching for `inherit "module.pike"`. `verify.sh` proves the facts; `EVAL.md` probes the
-behaviour.
+[`EVAL.md`](EVAL.md) has a task and a scorer. An agent writes four modules, and they are run and
+scored. It also has the results so far.
 
 ## Related
 
 - [pike-agent-skills](https://github.com/TheSmuks/pike-agent-skills) — the Pike language and
-  toolchain skills these build on. Roxen modules are Pike programs, so both are useful
-  together.
+  toolchain skills. Roxen modules are Pike programs, so both are useful together.
 
 ## License
 

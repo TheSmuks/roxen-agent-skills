@@ -5,7 +5,6 @@
 #   docker run --rm -p 8080:8080 -it pike-roxen-lab /lab/provision.sh
 #
 # Every step here exists because of a specific failure; the comments say which.
-# Without them Roxen exits with no useful diagnostic.
 
 set -eu
 

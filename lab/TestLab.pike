@@ -2,8 +2,7 @@
 // runs inside a live server — not against stubs, and not merely on the module
 // path.
 //
-// It deliberately exercises the call that started this: the combination of
-// sprintf and Roxen.html_encode_string that fails outside a booted Roxen.
+// It calls Roxen.html_encode_string, which does not compile under ./start --program.
 
 #include <module.h>
 
