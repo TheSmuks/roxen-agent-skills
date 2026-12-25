@@ -101,6 +101,7 @@ array(string) find_dir(string path, RequestID id) {
 
 // ({ mode, size, atime, mtime, ctime, uid, gid }); size -2 is a directory
 array(int) stat_file(string path, RequestID id) {
+  if (has_prefix(path, "/")) path = path[1..];   // an FTP listing asks for "/load"
   if (path == "" || path == ".") return ({ 040755, -2, 0, 0, 0, 0, 0 });
   return pages[path] && ({ 0100644, 0, 0, 0, 0, 0, 0 });
 }

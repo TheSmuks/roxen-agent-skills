@@ -49,7 +49,7 @@ int run(array(string) args) {
   check("pages.pike: NOCACHE() works in find_file()", pages->find_file("load", id)->type == "text/plain" && id->max_age == 0);
   check("pages.pike: who is encoded, text/html is the default type", pages->find_file("who", id)->data == "<p>&lt;i&gt;</p>" && pages->find_file("who", id)->type == "text/html");
   check("pages.pike: other paths give 0", pages->find_file("x", id) == 0);
-  check("pages.pike: find_dir() and stat_file() agree", equal(sort(pages->find_dir("", id)), ({ "load", "who" })) && pages->stat_file("load", id) && pages->stat_file("", id)[1] == -2 && !pages->stat_file("x", id));
+  check("pages.pike: find_dir() and stat_file() agree", equal(sort(pages->find_dir("", id)), ({ "load", "who" })) && pages->stat_file("load", id) && pages->stat_file("", id)[1] == -2 && !pages->stat_file("x", id) && sizeof(pages->find_dir_stat("", id)) == 2);
   check("Stdio.File() throws for a missing file, open() returns 0", fails(Stdio.File, "/nonexistent/x", "r") && !open("/nonexistent/x", "r"));
 
   check("tags.pike: arguments, encoding and a tag in the body", page(tags, "<repeat-line label='&form.name;' times='2'>a</repeat-line>") == "<b>&lt;i&gt;</b> a" * 2 && page(tags, "<repeat-line label='a'><repeat-line label='b'>c</repeat-line></repeat-line>") == "<b>a</b> <b>b</b> c");
