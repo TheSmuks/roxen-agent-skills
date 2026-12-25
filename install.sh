@@ -108,7 +108,7 @@ copy_skills() {
 
 copy_agents_md() {
   dest=$1
-  if [ -f "$dest/AGENTS.md" ] && grep -q "Pike Working Rules" "$dest/AGENTS.md" 2>/dev/null; then
+  if [ -f "$dest/AGENTS.md" ] && grep -q "Roxen Working Rules" "$dest/AGENTS.md" 2>/dev/null; then
     say "  rules     -> $dest/AGENTS.md (already present)"
   elif [ -f "$dest/AGENTS.md" ]; then
     run sh -c "printf '\n' >> '$dest/AGENTS.md'; cat '$SRC/AGENTS.md' >> '$dest/AGENTS.md'"

@@ -337,6 +337,11 @@ else bad "install.sh copies an instructions file that exists" "it names: ${instr
 if sed 1,4d "$HERE/.github/instructions/roxen.instructions.md" | cmp -s - "$HERE/AGENTS.md"; then ok "AGENTS.md and the Copilot instructions are the same"
 else bad "AGENTS.md and the Copilot instructions are the same"; fi
 
+label="install.sh adds the rules once, also beside the Pike rules"
+mkdir "$TMP/project" && echo '# Pike Working Rules' > "$TMP/project/AGENTS.md"
+(cd "$TMP/project" && HOME=$TMP "$HERE/install.sh" codex && HOME=$TMP "$HERE/install.sh" codex) >/dev/null 2>&1
+if [ "$(grep -c '^# Roxen Working Rules' "$TMP/project/AGENTS.md")" = 1 ]; then ok "$label"; else bad "$label"; fi
+
 label="every link to a file in the repository works"; wrong=
 for f in README.md INSTALL.md EVAL.md lab/README.md skills/*/SKILL.md skills/*/references/*.md; do
   for f in "$HERE"/$f; do
