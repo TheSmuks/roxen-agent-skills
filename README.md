@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Roxen](https://img.shields.io/badge/roxen-6.3_%7C_8.3-informational.svg)](https://www.roxen.com/)
-[![Verified](https://img.shields.io/badge/checks-73%2F73_against_real_source-brightgreen.svg)](verify.sh)
+[![Verified](https://img.shields.io/badge/checks-78%2F78_against_real_source-brightgreen.svg)](verify.sh)
 [![Agents](https://img.shields.io/badge/agents-Copilot_%7C_Codex_%7C_Claude-8957e5.svg)](#install)
 
 Agent skills for working in a [Roxen WebServer](https://www.roxen.com/) codebase —
@@ -34,7 +34,7 @@ If your `gh` has the `skill` command, that is GitHub's own installer and handles
 directories, pinning and provenance:
 
 ```bash
-gh skill install TheSmuks/roxen-agent-skills --pin v1.1.0
+gh skill install TheSmuks/roxen-agent-skills --pin v1.4.0
 ```
 
 > `gh skill` is newer than gh 2.46.0, which does not have it. Check with
