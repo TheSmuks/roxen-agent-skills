@@ -101,7 +101,7 @@ array(string) find_dir(string path, RequestID id) {
 
 // ({ mode, size, atime, mtime, ctime, uid, gid }); size -2 is a directory
 array(int) stat_file(string path, RequestID id) {
-  if (has_prefix(path, "/")) path = path[1..];   // an FTP listing asks for "/load"
+  if (has_prefix(path, "/")) path = path[1..];   // a listing asks for "/load"
   if (path == "" || path == ".") return ({ 040755, -2, 0, 0, 0, 0, 0 });
   return pages[path] && ({ 0100644, 0, 0, 0, 0, 0, 0 });
 }
@@ -110,6 +110,8 @@ array(int) stat_file(string path, RequestID id) {
 - **The server caches GET answers in RAM for up to 300 seconds.** When the answer changes
   over time, call `NOCACHE()`, or `CACHE(seconds)` for a shorter limit. Both need
   `<roxen.h>` and a variable named `id`.
+- A directory listing shows only names for which `stat_file()` returns a value, and it asks with
+  a leading slash at the mount point. Without that, the listing is empty.
 - `find_file()` returns a mapping, a `Stdio.File`, -1 or 0. A string is not served: the
   client gets a 404.
 - Helpers: `Roxen.http_string_answer(text, type)`, `http_low_answer(status, html)`,

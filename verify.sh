@@ -142,7 +142,7 @@ says "TYPES: type_from_extension()" $CONF '' 'MODULE_TYPES\).{0,60}types_fun = m
 says "TYPES: gives type and encoding" modules/misc/contenttypes.pike '' \
   'type_from_extension\(string ext\) //! Return an array <tt>\(\{ content_type, content_encoding \}\)'
 says "LOGGER: log(id, file); nonzero stops the rest" $CONF '^void log\(mapping file' \
-  'if\( f\( request_id, file \) \) return;.*log_function'
+  'if\( f\( request_id, file \) \) return; \} if\( !log_function \)'
 says "PROVIDER: a string, an array or a multiset" $CONF '' \
   'provs = [a-z]+->query_provides\(\); if \(stringp\(provs\)\) \{ provs = \(< provs >\); \} else if \(arrayp\(provs\)\) \{ provs = mkmultiset\(provs\);'
 says "USERDB: find_user(name)" modules/examples/userdb_ex.pike '' 'User find_user\( string s, RequestID id \)'
@@ -194,11 +194,15 @@ says "http_rxml_answer(rxml, id) evaluates" $ROXEN '^mapping.*http_rxml_answer' 
 says "stat_file(): mode, size, atime, mtime, ctime, uid, gid; -2 is a directory" modules/examples/location.pike '' \
   '\(\{ mode, size, atime, mtime, ctime, uid, gid \}\).*Minus two //! means that it is a directory'
 
+says "a listing uses find_dir_stat()" modules/tags/diremit.pike '' 'id->conf->find_dir_stat\( d, id \)'
+says "a listing leaves out names without a stat_file()" base_server/module.pike '^mapping\(string:Stat\) find_dir_stat' \
+  'st = stat_file\(replace\(f \+ "/" \+ fname, "//", "/"\), id\); if \(st\) \{ res\[fname\] = st;'
+
 # --------------------------------------------------- RXML, settings and the request
 echo; echo "RXML, settings and the request"
 says "Roxen.parse_rxml(rxml, id)" $ROXEN '' 'string parse_rxml\(string what, RequestID id'
 says "prepare_context runs for each new context" etc/modules/RXML.pmod/module.pmod '' \
-  'Context new_context \(.*prepare_context'
+  'Context ctx = Context \(this_object\(\), id\); call_prepare_funs \(ctx\);.*if \(prepare_context\) funs \+= \(\{prepare_context\}\);'
 says "stored settings are set after create() and before start()" $CONF '' \
   'me->setvars\(stored_vars\);.{0,100}if\(!nostart\) call_start_callbacks\( me, moduleinfo, module \);'
 says "start(0, conf) when the module is loaded" $CONF '^void call_high_start_callbacks' \
@@ -214,8 +218,9 @@ says "get_provider() gives 0 without a provider" $CONF '^RoxenModule get_provide
 says "id->variables joins repeated values with \\0" base_server/prototypes.pike '' \
   'separated with \\0 \(the null character\) in this mapping'
 says "id->real_variables has arrays" base_server/prototypes.pike '' 'mapping \(string:array ?(\(string\) ?)?\) real_variables;'
-says "report_*() take a sprintf format" $LOADER '' \
-  'void report_debug\((sprintf_format|string) message.*void report_warning.*void report_notice.*void report_error'
+for f in debug notice warning error; do
+  says "report_$f() takes a sprintf format" $LOADER '' "void report_$f\((LocaleString\|)?sprintf_format message"
+done
 says "module directories: local/modules/, then modules/" base_server/global_variables.pike '' \
   'defvar\("ModuleDirs", \(\{ "\$LOCALDIR/modules/", "modules/" \}\)'
 says "local/ is beside server/" start '' ' LOCALDIR=\.\./local '
