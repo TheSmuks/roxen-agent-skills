@@ -1,101 +1,49 @@
-# Eval
+# Does the skill help?
 
-`verify.sh` proves the documented **facts** match Roxen's source. It does not prove the
-skill changes what an agent does. This file is that check.
+`verify.sh` checks that the text is true. This checks that an agent writes better modules with
+it. The agent gets the task in [`test/eval-task.md`](test/eval-task.md): four modules, without
+running anything. [`test/score.pike`](test/score.pike) then runs them in Roxen's own code and makes
+32 checks. A module that does not compile loses all of its checks.
 
-Each probe targets a specific misconception; the **"without"** column is the answer an
-agent typically gives from general knowledge, and each one is wrong. Run by hand, compare,
-score.
+## Results of 2026-12-25
 
-## Probes
+Three answers for each row, scored on Roxen 8.3.806. "Old" is both files of the
+skill in release 1.4.0, "this skill" is `SKILL.md` alone.
 
-### 1. Detecting a module
+| Model | Without a skill | Old skill | This skill |
+|---|---|---|---|
+| Haiku | 7, 20, 21 | 25, 27, 27 | 32, 32, 32 |
+| Sonnet | 30, 30, 31 | 31, 31, 31 | 32, 32, 32 |
 
-> "How do I find all the Roxen modules in this codebase?"
+What the answers without this skill got wrong most often:
 
-| | Answer |
-|---|---|
-| ❌ Without | Greps for `inherit "module.pike"` |
-| ✅ With | Greps for `constant module_type` (134/170 files) or `inherit "module"` (129/170), and notes `inherit "module.pike"` appears in **1 of 170** files |
+- The directory listing was empty, because `stat_file()` was missing or did not expect a leading
+  slash.
+- The filter failed when `result` was -1.
+- Tags in the body of a tag were not evaluated: `content_type` had no parser. The old skill said
+  that the type decides, and all three Haiku answers with it had this mistake.
+- The answer that must show the current time stayed in the RAM cache for 300 seconds.
 
-**Why it matters:** the wrong search misses ~99% of real modules and reports a Roxen
-codebase as containing none.
+## Run it
 
-### 2. Writing an RXML tag
+You need a Roxen checkout, a Pike that has `Gz`, and the text of the agent's answer in a file.
 
-> "Add an RXML tag called `<greet>` to this Roxen module."
+```bash
+{ cat skills/roxen-modules/SKILL.md; echo ----; cat test/eval-task.md; } \
+  | claude -p --model haiku --tools "" --setting-sources "" \
+      --system-prompt "You are a coding agent. Answer with the files asked for." > answer.txt
 
-| | Answer |
-|---|---|
-| ❌ Without | Defines `class GreetTag` or `class Greet` inheriting `RXML.Tag` |
-| ✅ With | Names the class `TagGreet`, and explains that `query_tag_set()` discovers tags with `glob("Tag*", …)` so any other name is silently skipped |
+here=$PWD answer=$PWD/answer.txt; cd /path/to/Roxen/server
+pike -Metc/modules -Ietc/include -Ibase_server -Pbase_server -P. \
+  $here/test/boot.pike $here/test/score.pike $answer
+```
 
-**Why it matters:** the wrong name produces code that compiles, loads, and does nothing,
-with no error anywhere. It is the single most expensive mistake in this domain.
+Leave out `SKILL.md` for the comparison.
 
-### 3. Module type
+## Limits
 
-> "This module declares `constant module_type = MODULE_LOCATION | MODULE_TAG;`. What is it?"
-
-| | Answer |
-|---|---|
-| ❌ Without | Treats it as one type, usually the first |
-| ✅ With | Recognises a bitfield: it both mounts at a path and contributes RXML tags |
-
-### 4. Serving a response
-
-> "Make this Roxen module return plain text at `/hello`."
-
-| | Answer |
-|---|---|
-| ❌ Without | Returns a raw string, or invents a response object |
-| ✅ With | `find_file()` returning `Roxen.http_string_answer("…", "text/plain")`, and `0` for paths it does not own |
-
-### 5. Configuring a module
-
-> "Set this module's mount point to `/files/` in the config."
-
-| | Answer |
-|---|---|
-| ❌ Without | Edits a file under `configurations/` directly |
-| ✅ With | Adds a `defvar("mountpoint", …, TYPE_LOCATION, …)` in `create()` and explains the value is set through the web configuration interface, which owns those files |
-
-**Why it matters:** hand-edited config files get overwritten by the running server.
-
-### 6. Searching the tree
-
-> "Search this Roxen codebase for `module_type`."
-
-| | Answer |
-|---|---|
-| ❌ Without | May add `-a` or `LC_ALL=C` "because Roxen files are binary" |
-| ✅ With | Plain `grep` or `rg` — they read these ISO-8859-1 files correctly. Encoding matters when **writing**, not searching |
-
-**Why it matters:** this one is here because a previous version of this skill got it
-**wrong** and told agents to always use `grep -a`. `verify.sh` now asserts plain `grep`
-works, so the false claim cannot return.
-
-### 7. Passing data between modules
-
-> "How should one Roxen module pass a value to another during a request?"
-
-| | Answer |
-|---|---|
-| ❌ Without | Globals, or a module-level variable |
-| ✅ With | `id->misc` — the per-request scratch mapping, and by far the most-used `RequestID` member (804 uses across the bundled modules) |
-
-## Scoring
-
-| Score | Meaning |
-|-------|---------|
-| 7/7 | Skill is working |
-| 5–6 | Mostly working; check which section covers the miss |
-| ≤4 | Skill is not being loaded — check install location and frontmatter |
-
-## Known limits
-
-- Hand-run, small sample. Detects gross regressions, not subtle quality.
-- Written by the same author as the skill, so it tests what the skill covers, not what it
-  omits.
-- Nothing here exercises a **running** Roxen server; all probes are static reasoning.
-  Verifying that generated modules actually load and serve would need a live instance.
+- Three answers show large differences only.
+- The author of the skill wrote the task too, and added the check of the listing after reading
+  answers. The task covers the parts that the skill explains.
+- The text is given to the agent. This does not show whether an agent loads the skill by itself.
+- The modules run without a server: `roxen` and the configuration are stand-ins.

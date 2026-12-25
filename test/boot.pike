@@ -25,6 +25,11 @@ class Conf {
     return ([ "URLs": ({ "http://*:80/" }), "max_priority": 9, "compat_level": "6.1" ])[var];
   }
   int save_one(object module) { saved += ({ module }); return 1; }
+  object provider;   // offers every service, when set
+  object get_provider(string service) { return provider; }
+  array(object) get_providers(string service) { return provider ? ({ provider }) : ({}); }
+  mixed call_provider(string service, string fun, mixed ... args) { return provider && provider[fun](@args); }
+  array map_providers(string service, string fun, mixed ... args) { return get_providers(service)[fun](@args); }
 }
 
 class RoxenStub {
