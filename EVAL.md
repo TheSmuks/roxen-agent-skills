@@ -43,7 +43,10 @@ Leave out `SKILL.md` for the comparison.
 ## Limits
 
 - Three answers show large differences only.
-- The author of the skill wrote the task too, and added the check of the listing after reading
-  answers. The task covers the parts that the skill explains.
+- The four modules of the task are close to the four that the skill prints: a location, a tag, a
+  filter and a provider. So 32 shows that an agent applies the text to a similar task, not that it
+  writes any module right.
+- The author of the skill wrote the task too. After reading answers, the author added the check of
+  the listing and made the scorer ignore line breaks. All answers were scored again after that.
 - The text is given to the agent. This does not show whether an agent loads the skill by itself.
 - The modules run without a server: `roxen` and the configuration are stand-ins.

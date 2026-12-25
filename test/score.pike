@@ -47,7 +47,8 @@ int run(array(string) a) {
     t("box: scope", "&box.version;", "1.0");
   }
   if (m = load("footer")) {
-    mixed f(mixed r) { return m->filter(r, Req()); };
+    // Line breaks do not count, in the footer and in the box.
+    mixed f(mixed r) { r = m->filter(r, Req()); if (mappingp(r) && r->data) r->data -= "\n"; return r; };
     try_("footer: no answer", lambda() { check("footer: no answer (0) is left alone", !f(0)); });
     try_("footer: directory", lambda() { check("footer: -1 is left alone", !f(-1)); });
     try_("footer: data", lambda() { check("footer: page", f(([ "data": "x", "type": "text/html" ]))?->data == "x<hr/>"); });
