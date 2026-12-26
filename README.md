@@ -33,7 +33,7 @@ If your `gh` has the `skill` command, that is GitHub's own installer and handles
 directories, pinning and provenance:
 
 ```bash
-gh skill install TheSmuks/roxen-agent-skills --pin v1.4.0
+gh skill install TheSmuks/roxen-agent-skills --pin v1.5.0
 ```
 
 > `gh skill` is newer than gh 2.46.0, which does not have it. Check with
